@@ -1,95 +1,209 @@
-import Image from "next/image";
-import styles from "./page.module.css";
 
-export default function Home() {
+'use client'
+
+import React, { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { fetchItems } from '../lib/api'
+import Container from '@mui/material/Container'
+import Grid from '@mui/material/Grid'
+import Box from '@mui/material/Box'
+import CircularProgress from '@mui/material/CircularProgress'
+import Header from '../components/Header'
+import FiltersPanel from '../components/FiltersPanel'
+import ItemCard from '../components/ItemCard'
+import CartDrawer from '../components/CartDrawer'
+import { useCart } from '../hooks/useCart'
+import Stack from '@mui/material/Stack'
+import Typography from '@mui/material/Typography'
+import Snackbar from '@mui/material/Snackbar'
+import MuiAlert, { AlertColor } from '@mui/material/Alert'
+import { Item } from '../types'
+
+
+const Alert = React.forwardRef<
+  HTMLDivElement,
+  { severity: AlertColor; onClose: () => void; children: React.ReactNode }
+>(function Alert(props, ref) {
+  return <MuiAlert elevation={6} ref={ref} variant="filled" {...props} />
+})
+
+export default function Page() {
+
+  const {
+    data,
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ['items'],
+    queryFn: fetchItems,
+    staleTime: 1000 * 60 * 2,
+  })
+
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState<string | null>(null)
+  const [sort, setSort] = useState<'price_asc' | 'price_desc' | null>(null)
+
+  const {
+    items: cart,
+    addToCart,
+    removeFromCart,
+    deleteItemCompletely,
+    subtotal,
+    discountPercent,
+    discountAmount,
+    coupon,
+    applyCoupon,
+    removeCoupon,
+    couponAmount,
+    total,
+    undoLast,
+    undoStack,
+    clearCart,
+  } = useCart()
+
+  const [cartOpen, setCartOpen] = useState(false)
+  const [snack, setSnack] = useState<{ msg: string; severity: 'success' | 'error' } | null>(null)
+
+
+  const categories = useMemo(() => {
+    if (!data) return []
+    return Array.from(new Set(data.map((d) => d.category)))
+  }, [data])
+
+
+  const filteredItems = useMemo(() => {
+    if (!data) return []
+    let list = [...data]
+
+    if (search.trim()) {
+      const q = search.toLowerCase()
+      list = list.filter(
+        (i) =>
+          i.name.toLowerCase().includes(q) ||
+          (i.description || '').toLowerCase().includes(q)
+      )
+    }
+
+    if (category) list = list.filter((i) => i.category === category)
+
+    if (sort === 'price_asc') list.sort((a, b) => a.price - b.price)
+    if (sort === 'price_desc') list.sort((a, b) => b.price - a.price)
+
+    return list
+  }, [data, search, category, sort])
+
+  function handleApplyCoupon(code: string) {
+    const res = applyCoupon(code)
+    if (res.ok) setSnack({ msg: res.message, severity: 'success' })
+    else setSnack({ msg: res.message, severity: 'error' })
+  }
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol>
-          <li>
-            Get started by editing <code>src/app/page.tsx</code>.
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+    <>
+      <Header
+        onSearch={setSearch}
+        onOpenCart={() => setCartOpen(true)}
+        cartCount={cart.reduce((s, i) => s + i.qty, 0)}
+      />
 
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
+      <Container maxWidth="xl" sx={{ mt: 2 }}>
+        <Grid container spacing={2}>
+
+          <Grid >
+            <FiltersPanel
+              categories={categories}
+              selectedCategory={category}
+              onCategoryChange={(c) => setCategory(c)}
+              sort={sort}
+              onSort={(s) => setSort(s)}
+              onApplyCoupon={handleApplyCoupon}
             />
-            Deploy now
-          </a>
-          <a
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.secondary}
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className={styles.footer}>
-        <a
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+          </Grid>
+
+
+          <Grid >
+            {isLoading ? (
+              <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}>
+                <CircularProgress />
+              </Box>
+            ) : isError ? (
+              <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }}>
+                <Typography color="error" variant="h6">
+                  Failed to load groceries. Please try again later.
+                </Typography>
+                <Typography color="text.secondary" sx={{ mt: 1 }}>
+                  {error instanceof Error ? error.message : 'Unknown error'}
+                </Typography>
+              </Box>
+            ) : (
+              <Box>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  sx={{ mb: 2, px: 1 }}
+                >
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                    All Groceries
+                  </Typography>
+                  <Typography variant="subtitle1" sx={{ color: 'text.secondary', px: 1}}>
+                    Subtotal: ₹{subtotal.toFixed(2)}
+                  </Typography>
+                </Stack>
+
+
+
+                {filteredItems.length === 0 ? (
+                  <Typography color="text.secondary" sx={{ mt: 4 }}>
+                    No items found. Try adjusting your search or filters.
+                  </Typography>
+                ) : (
+                  <Grid container spacing={2}>
+                    {filteredItems.map((it: Item) => (
+                      <Grid key={it.id}>
+                        <ItemCard item={it} onAdd={addToCart} />
+                      </Grid>
+                    ))}
+                  </Grid>
+                )}
+              </Box>
+            )}
+          </Grid>
+        </Grid>
+      </Container>
+
+
+      <CartDrawer
+  open={cartOpen}
+  onClose={() => setCartOpen(false)}
+  cart={cart}
+  onAdd={addToCart}   
+  onRemove={(id: string) => removeFromCart(id)}
+  onDelete={(id: string) => deleteItemCompletely(id)}
+  subtotal={subtotal}
+  discountPercent={discountPercent}
+  discountAmount={discountAmount}
+  couponAmount={couponAmount}
+  total={total}
+  onUndo={undoLast}
+  undoAvailable={undoStack.length > 0}
+  onClear={clearCart}
+/>
+
+
+      {snack && (
+        <Snackbar
+          open
+          autoHideDuration={3000}
+          onClose={() => setSnack(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
-  );
+          <Alert onClose={() => setSnack(null)} severity={snack.severity}>
+            {snack.msg}
+          </Alert>
+        </Snackbar>
+      )}
+    </>
+  )
 }
